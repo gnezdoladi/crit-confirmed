@@ -1,0 +1,74 @@
+{
+  "CRITCONF": {
+    "Table": {
+      "weaponCrit": "Crit Confirmed: Weapon Critical Hit",
+      "weaponFumble": "Crit Confirmed: Weapon Fumble",
+      "spellCrit": "Crit Confirmed: Spell Critical Hit",
+      "spellFumble": "Crit Confirmed: Spell Fumble"
+    },
+    "Card": {
+      "Crit": "Critical Hit!",
+      "Fumble": "Fumble!",
+      "ExtraDice": "Extra set of damage dice",
+      "DC": {
+        "pb": "DC = 10 + PB ({pb}) = {dc}",
+        "other": "DC adjusted by PB ({pb})"
+      }
+    },
+    "Settings": {
+      "Importer": {
+        "Name": "Crit & fumble tables",
+        "Label": "Import tables",
+        "Hint": "Paste the four tables from the website; the module builds RollTables from them."
+      },
+      "enableCrits": {
+        "Name": "Critical hit table",
+        "Hint": "Roll on the table on a critical hit."
+      },
+      "enableFumbles": {
+        "Name": "Fumble table",
+        "Hint": "Roll on the table on a natural 1."
+      },
+      "dcMode": {
+        "Name": "Save and check DC",
+        "Hint": "How DCs from the table text are recalculated. PB is the attacker's proficiency bonus.",
+        "pb": "10 + PB (every DC)",
+        "max": "Higher of original DC or 10 + PB",
+        "originalPb": "Original DC + PB",
+        "original": "As written (unchanged)"
+      },
+      "applyTo": {
+        "Name": "Applies to",
+        "Hint": "Whose attacks roll on the tables.",
+        "all": "Everyone",
+        "pc": "Player characters only",
+        "npc": "NPCs only"
+      },
+      "splitMeleeRanged": {
+        "Name": "Melee / ranged",
+        "Hint": "When an entry has both Melee: and Ranged: parts, show only the one matching the attack."
+      },
+      "extraDice": {
+        "Name": "Extra damage button",
+        "Hint": "For 'additional set of damage dice' results, add a button with the weapon's or spell's own damage dice."
+      },
+      "gmOnly": {
+        "Name": "GM-only cards",
+        "Hint": "Whisper table results to the GM only."
+      }
+    },
+    "Import": {
+      "Title": "Crit Confirmed: import tables",
+      "Hint": "Select a whole table on the website (from 'Roll %' to the last row), copy it and paste into the matching box. Browser copy (tab-separated), Markdown pipes or '2-5 text' lines all work. Empty boxes are skipped; re-importing overwrites a table.",
+      "Button": "Import",
+      "Done": "\"{name}\": {n} rows (gaps closed: {gaps})."
+    },
+    "Warn": {
+      "NoTable": "Crit Confirmed: table \"{name}\" is missing. Import it in the module settings.",
+      "GMOnly": "Only the GM can import tables.",
+      "ParseFailed": "Could not parse \"{name}\". Make sure the whole table was copied.",
+      "NothingImported": "Nothing imported: all boxes are empty.",
+      "SetupNeeded": "Crit Confirmed: tables not loaded yet. Settings → Crit Confirmed → Import tables."
+    }
+  }
+}

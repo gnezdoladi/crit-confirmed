@@ -1,0 +1,16 @@
+.crit-confirmed { border-radius: 6px; padding: 6px 8px; border: 1px solid var(--cc-accent); background: linear-gradient(135deg, var(--cc-bg), transparent 70%); }
+.crit-confirmed.cc-crit { --cc-accent: #b8860b; --cc-bg: rgba(255, 200, 60, 0.18); }
+.crit-confirmed.cc-fumble { --cc-accent: #8b2e2e; --cc-bg: rgba(200, 60, 60, 0.15); }
+.crit-confirmed .cc-header { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--cc-accent); margin-bottom: 4px; }
+.crit-confirmed .cc-header i { color: var(--cc-accent); font-size: 1.3em; }
+.crit-confirmed .cc-header h3 { margin: 0; border: none; font-weight: bold; color: var(--cc-accent); }
+.crit-confirmed .cc-meta { font-size: 0.85em; opacity: 0.8; margin-bottom: 4px; }
+.crit-confirmed .cc-desc { margin: 4px 0; font-weight: bold; }
+.crit-confirmed .cc-effect, .crit-confirmed .cc-extra { margin: 4px 0; }
+.crit-confirmed .cc-dc { font-size: 0.8em; opacity: 0.75; border-top: 1px dashed var(--cc-accent); padding-top: 2px; margin-top: 4px; }
+.crit-confirmed-importer .cc-importer { overflow-y: auto; flex: 1; padding-right: 4px; }
+.crit-confirmed-importer .cc-importer textarea { width: 100%; font-family: monospace; font-size: 12px; resize: vertical; }
+.crit-confirmed-importer .cc-importer .form-group.stacked { display: flex; flex-direction: column; align-items: stretch; margin-bottom: 8px; }
+.crit-confirmed-importer .cc-importer label { font-weight: bold; margin-bottom: 2px; }
+.crit-confirmed-importer .window-content { display: flex; flex-direction: column; }
+.crit-confirmed-importer .form-footer { margin-top: 6px; }
