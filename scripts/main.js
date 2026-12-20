@@ -1,4 +1,5 @@
 import { parseTableText, transformText, wantsExtraDice, escapeHTML } from "./text.js";
+import { registerAutomation, autoFlags } from "./automation.js";
 
 const MODULE_ID = "crit-confirmed";
 const TABLE_KEYS = ["weaponCrit", "weaponFumble", "spellCrit", "spellFumble"];
@@ -55,6 +56,7 @@ function registerSettings() {
     }
   });
 
+  bool("automation", true);
   bool("splitMeleeRanged", true);
   bool("extraDice", true);
   bool("gmOnly", false);
@@ -124,8 +126,18 @@ async function onCreateChatMessage(message, options, userId) {
 
   await trigger({
     actor, item, activity, outcome,
+    targets: messageTargets(message),
     whisper: message.whisper, blind: message.blind, speaker: message.speaker
   });
+}
+
+/** Actor UUIDs of the attack's targets (token actors for unlinked tokens). */
+function messageTargets(message) {
+  const list = [...(message.system?.targets ?? message.flags?.dnd5e?.targets ?? [])];
+  return list.map(t => {
+    const token = safeFromUuidSync(t.token ?? t.tokenUuid);
+    return token?.actor?.uuid ?? t.actor ?? t.uuid ?? null;
+  }).filter(Boolean);
 }
 
 /** Midi-QOL: its workflow has the attack roll and crit/fumble flags. */
@@ -137,6 +149,7 @@ async function onMidiAttack(workflow) {
   if (!outcome) return;
   await trigger({
     actor: workflow.actor, item: workflow.item, activity: workflow.activity ?? null, outcome,
+    targets: [...(workflow.targets ?? [])].map(t => t.actor?.uuid).filter(Boolean),
     speaker: workflow.speaker ?? ChatMessage.getSpeaker({ actor: workflow.actor })
   });
 }
@@ -208,7 +221,7 @@ function extraDiceEnrichers(item, activity) {
  * @param {object|null} p.activity
  * @param {"crit"|"fumble"} p.outcome
  */
-async function trigger({ actor, item, activity, outcome, whisper, blind, speaker }) {
+async function trigger({ actor, item, activity, outcome, targets, whisper, blind, speaker, row }) {
   if (outcome === "crit" && !setting("enableCrits")) return;
   if (outcome === "fumble" && !setting("enableFumbles")) return;
   const applyTo = setting("applyTo");
@@ -228,7 +241,8 @@ async function trigger({ actor, item, activity, outcome, whisper, blind, speaker
     return;
   }
 
-  const roll = await new Roll(table.formula || "1d100").evaluate();
+  let roll = await new Roll(table.formula || "1d100").evaluate();
+  if (Number.isFinite(row)) roll = await new Roll(String(row)).evaluate();
   const result = pickResult(table, roll.total);
   if (!result) return;
 
@@ -276,6 +290,12 @@ async function trigger({ actor, item, activity, outcome, whisper, blind, speaker
     sound: CONFIG.sounds.dice,
     flags: { [MODULE_ID]: { outcome, table: key, result: roll.total } }
   };
+  if (setting("automation")) {
+    const targetUuid = (targets?.length ? targets : [...game.user.targets].map(t => t.actor?.uuid)).find(Boolean) ?? null;
+    data.flags[MODULE_ID].auto = autoFlags({
+      tableKey: key, result, range: ctx.range, actor, item, targetUuid, pb, dcMode: ctx.mode
+    });
+  }
   if (setting("gmOnly")) data.whisper = ChatMessage.getWhisperRecipients("GM").map(u => u.id);
   else if (whisper?.length) { data.whisper = whisper; data.blind = !!blind; }
   return ChatMessage.create(data);
@@ -389,10 +409,11 @@ class ImporterApp extends AppV2 {
  * game.modules.get("crit-confirmed").api.test({ kind: "spell", outcome: "fumble", range: "ranged" })
  * Uses the selected token's actor (or your character).
  */
-async function test({ kind = "weapon", outcome = "crit", range = "melee" } = {}) {
+async function test({ kind = "weapon", outcome = "crit", range = "melee", row } = {}) {
   const actor = canvas?.tokens?.controlled?.[0]?.actor ?? game.user.character ?? null;
   const activity = { attack: { type: { classification: kind === "spell" ? "spell" : "weapon", value: range } } };
-  return trigger({ actor, item: null, activity, outcome });
+  const targets = [...game.user.targets].map(t => t.actor?.uuid).filter(Boolean);
+  return trigger({ actor, item: null, activity, outcome, targets, row });
 }
 
 /* -------------------------------------------- */
@@ -402,6 +423,7 @@ async function test({ kind = "weapon", outcome = "crit", range = "melee" } = {})
 Hooks.once("init", registerSettings);
 
 Hooks.once("ready", () => {
+  registerAutomation();
   game.modules.get(MODULE_ID).api = { importTables, openImporter: () => new ImporterApp().render(true), test, trigger };
   if (game.modules.get("midi-qol")?.active) Hooks.on("midi-qol.AttackRollComplete", onMidiAttack);
   else Hooks.on("createChatMessage", onCreateChatMessage);
