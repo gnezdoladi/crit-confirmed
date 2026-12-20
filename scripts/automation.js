@@ -7,6 +7,13 @@ const L = (key, data) => (data ? game.i18n.format(`CRITCONF.${key}`, data) : gam
 const enabled = () => game.settings.get(ID, "automation");
 const gen = () => game.release.generation;
 
+/** GM-side work runs one task at a time so flag updates never overwrite each other. */
+let queue = Promise.resolve();
+const enqueue = (label, fn) => {
+  queue = queue.then(fn).catch(err => console.error(`${ID} | ${label} failed`, err));
+  return queue;
+};
+
 export const isActiveGM = () => game.user.isGM && (!game.users.activeGM || game.users.activeGM.id === game.user.id);
 
 function combatPos() {
@@ -25,7 +32,7 @@ const ownerOf = uuid => {
 /* -------------------------------------------- */
 
 function gmRequest(action, data) {
-  if (isActiveGM()) return handleRequest(action, { ...data, userId: game.user.id });
+  if (isActiveGM()) return enqueue(action, () => handleRequest(action, { ...data, userId: game.user.id }));
   if (!game.users.activeGM) return ui.notifications.warn(L("Auto.NoGM"));
   game.socket.emit(SOCKET, { action, data: { ...data, userId: game.user.id } });
 }
@@ -204,7 +211,9 @@ async function runAction(ctx, a, actor) {
     case "initBottom": {
       const combat = game.combat;
       if (!combat?.started || !ctx.pos) return log(ctx, L("Auto.NoCombat"));
-      const d = { id: foundry.utils.randomID(), op: a.do === "initTop" ? "top" : "bottom", actor: ctx.self.uuid, after: ctx.pos };
+      // "top": after the attacker's current turn ends; "bottom": at the start of the next round
+      const after = a.do === "initTop" ? { round: ctx.pos.round, turn: ctx.pos.turn - 0.5 } : ctx.pos;
+      const d = { id: foundry.utils.randomID(), op: a.do === "initTop" ? "top" : "bottom", actor: ctx.self.uuid, after };
       const list = [...(combat.getFlag(ID, "deferred") ?? []), d];
       await combat.setFlag(ID, "deferred", list);
       ctx.state.undo.deferred.push({ combat: combat.uuid, id: d.id });
@@ -359,14 +368,15 @@ async function onTurnChange(combat, prior, current) {
 
   const deferred = combat.getFlag(ID, "deferred") ?? [];
   if (!deferred.length) return;
-  const remaining = [];
+  const done = new Set();
   for (const d of deferred) {
     const due = (d.op === "top" && endedActor === d.actor && after(prior, d.after))
       || (d.op === "bottom" && current.round > d.after.round);
-    if (!due) { remaining.push(d); continue; }
+    if (!due) continue;
+    done.add(d.id);
     await moveInitiative(combat, d.actor, d.op);
   }
-  await combat.setFlag(ID, "deferred", remaining);
+  if (done.size) await combat.setFlag(ID, "deferred", (combat.getFlag(ID, "deferred") ?? []).filter(d => !done.has(d.id)));
 }
 
 async function moveInitiative(combat, actorUuid, op) {
@@ -514,23 +524,23 @@ function onRenderMessage(message, html) {
 
 export function registerAutomation() {
   game.socket.on(SOCKET, ({ action, data }) => {
-    if (isActiveGM()) handleRequest(action, data);
+    if (isActiveGM()) enqueue(action, () => handleRequest(action, data));
   });
 
   Hooks.on("createChatMessage", message => {
     if (!enabled() || !isActiveGM()) return;
     const f = message.flags?.[ID];
-    if (f?.auto && !f.state) processCard(message);
+    if (f?.auto && !f.state) enqueue("card", () => processCard(message));
   });
 
   Hooks.on("combatTurnChange", (combat, prior, current) => {
-    if (enabled() && isActiveGM()) onTurnChange(combat, prior, current);
+    if (enabled() && isActiveGM()) enqueue("turn", () => onTurnChange(combat, prior, current));
   });
   Hooks.on("deleteCombat", combat => {
-    if (enabled() && isActiveGM()) onCombatDeleted(combat);
+    if (enabled() && isActiveGM()) enqueue("combat end", () => onCombatDeleted(combat));
   });
   Hooks.on("updateActor", (actor, changes) => {
-    if (enabled() && isActiveGM()) onActorUpdated(actor, changes);
+    if (enabled() && isActiveGM()) enqueue("damage", () => onActorUpdated(actor, changes));
   });
 
   Hooks.on("dnd5e.preRollAttack", onPreRollAttack);

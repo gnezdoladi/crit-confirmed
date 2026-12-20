@@ -199,7 +199,9 @@ function extraDiceEnrichers(item, activity) {
     const dmg = activity?.damage;
     if (dmg) {
       const base = item?.system?.damage?.base;
-      if (dmg.includeBase && base) add(base.number, base.denomination, base.types);
+      // dnd5e 6+ already lists the base damage among the prepared parts (part.base === true)
+      const hasBasePart = (dmg.parts ?? []).some(p => p.base === true);
+      if (dmg.includeBase && base && !hasBasePart) add(base.number, base.denomination, base.types);
       for (const p of dmg.parts ?? []) {
         if (p.custom?.enabled) fromFormula(p.custom.formula, p.types);
         else add(p.number, p.denomination, p.types);
