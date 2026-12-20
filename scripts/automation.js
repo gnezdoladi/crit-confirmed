@@ -348,8 +348,21 @@ async function undo({ message: messageId, userId }) {
 /*  Combat turn tracking (GM)                   */
 /* -------------------------------------------- */
 
+/** Turn changes made by this module itself (re-pointing the turn after re-sorting), to be ignored. */
+const internalTurns = new Set();
+const turnKey = (combat, round, combatantId) => `${combat.id}:${round}:${combatantId}`;
+
+async function setTurn(combat, idx) {
+  const target = combat.turns[idx];
+  if (!target || idx === combat.turn) return;
+  internalTurns.add(turnKey(combat, combat.round, target.id));
+  await combat.update({ turn: idx });
+}
+
 async function onTurnChange(combat, prior, current) {
   if (!prior || !current) return;
+  const key = turnKey(combat, current.round, current.combatantId);
+  if (internalTurns.has(key)) { internalTurns.delete(key); return; }
   if (prior.round === current.round && prior.combatantId === current.combatantId) return;
   const endedActor = combat.combatants.get(prior.combatantId)?.actor?.uuid ?? null;
   const startedActor = combat.combatants.get(current.combatantId)?.actor?.uuid ?? null;
@@ -374,12 +387,12 @@ async function onTurnChange(combat, prior, current) {
       || (d.op === "bottom" && current.round > d.after.round);
     if (!due) continue;
     done.add(d.id);
-    await moveInitiative(combat, d.actor, d.op);
+    await moveInitiative(combat, d.actor, d.op, current.round > prior.round);
   }
   if (done.size) await combat.setFlag(ID, "deferred", (combat.getFlag(ID, "deferred") ?? []).filter(d => !done.has(d.id)));
 }
 
-async function moveInitiative(combat, actorUuid, op) {
+async function moveInitiative(combat, actorUuid, op, newRound = false) {
   const combatant = combat.combatants.find(c => c.actor?.uuid === actorUuid);
   if (!combatant) return;
   const values = combat.combatants.map(c => c.initiative).filter(v => Number.isFinite(v));
@@ -387,9 +400,14 @@ async function moveInitiative(combat, actorUuid, op) {
   const currentId = combat.combatant?.id;
   const init = op === "top" ? Math.max(...values) + 1 : Math.min(...values) - 1;
   await combatant.update({ initiative: init });
-  // Keep the current turn on the same combatant after re-sorting
-  const idx = combat.turns.findIndex(c => c.id === currentId);
-  if (currentId && idx >= 0 && idx !== combat.turn) await combat.update({ turn: idx });
+  if (newRound) {
+    // A round has just begun: whoever is first in the new order acts now
+    await setTurn(combat, 0);
+  } else {
+    // Mid-round: keep the turn on the combatant who is acting
+    const idx = combat.turns.findIndex(c => c.id === currentId);
+    if (currentId && idx >= 0) await setTurn(combat, idx);
+  }
 }
 
 async function onCombatDeleted(combat) {
