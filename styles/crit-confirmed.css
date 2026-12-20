@@ -14,3 +14,10 @@
 .crit-confirmed-importer .cc-importer label { font-weight: bold; margin-bottom: 2px; }
 .crit-confirmed-importer .window-content { display: flex; flex-direction: column; }
 .crit-confirmed-importer .form-footer { margin-top: 6px; }
+.crit-confirmed .cc-auto { margin-top: 6px; padding-top: 4px; border-top: 1px solid var(--cc-accent); font-size: 0.9em; }
+.crit-confirmed .cc-auto-title { font-weight: bold; opacity: 0.85; margin-bottom: 2px; }
+.crit-confirmed .cc-auto-log { margin: 2px 0 4px; padding-left: 16px; }
+.crit-confirmed .cc-auto-log li { margin: 1px 0; }
+.crit-confirmed .cc-auto-wait, .crit-confirmed .cc-auto-note { margin: 2px 0; font-style: italic; }
+.crit-confirmed .cc-btn { display: block; width: 100%; margin: 3px 0; line-height: 1.3; padding: 3px 6px; white-space: normal; text-align: left; }
+.crit-confirmed .cc-undo { opacity: 0.8; }
