@@ -1,9 +1,9 @@
 import { actionsFor, makeExpiry, checkExpiry, turnSteps, needsTarget } from "./rules.js";
 import { computeDC, escapeHTML } from "./text.js";
+import { L } from "./i18n.js";
 
 const ID = "crit-confirmed";
 const SOCKET = `module.${ID}`;
-const L = (key, data) => (data ? game.i18n.format(`CRITCONF.${key}`, data) : game.i18n.localize(`CRITCONF.${key}`));
 const enabled = () => game.settings.get(ID, "automation");
 const gen = () => game.release.generation;
 
@@ -39,6 +39,8 @@ const hpOf = actor => ({
   value: Number(actor?.system?.attributes?.hp?.value) || 0,
   temp: Number(actor?.system?.attributes?.hp?.temp) || 0
 });
+/** "+2" / "−2" for people; pass "-" for a value Foundry will compute with. */
+const signed = (n, minus = "−") => (n < 0 ? `${minus}${-n}` : `+${n}`);
 const hpTotal = actor => { const h = hpOf(actor); return h.value + h.temp; };
 const load = async uuid => (uuid ? await fromUuid(uuid).catch(() => null) : null);
 
@@ -95,7 +97,7 @@ async function handleRequest(action, data) {
 
 const emptyState = () => ({
   log: [], pending: [], choices: [], noTarget: [], sleep: null,
-  undo: { effects: [], exhaustion: [], deferred: [], hp: [], items: [], statuses: [] }, undone: false
+  undo: { effects: [], exhaustion: [], deferred: [], hp: [], temp: [], items: [], statuses: [] }, undone: false
 });
 
 async function buildCtx(message, snap) {
@@ -117,7 +119,7 @@ const log = (ctx, text) => ctx.state.log.push(text);
 async function processCard(message, snap) {
   if (!message?.flags?.[ID]?.auto || message.flags[ID].state) return;
   const ctx = await buildCtx(message, snap);
-  await runActions(ctx, actionsFor(ctx.auto.table, ctx.auto.start, ctx.auto.range));
+  await runActions(ctx, actionsFor(ctx.auto.table, ctx.auto.start, ctx.auto.range, ctx.auto.fx ?? null));
   return saveState(ctx);
 }
 
@@ -242,9 +244,30 @@ async function runAction(ctx, a, actor) {
         changes: [{ key: "system.attributes.ac.bonus", type: "add", value: `+${a.bonus}` }]
       });
 
+    case "acMod":
+      return createCustom(ctx, actor, {
+        name: L("Eff.ACMod", { bonus: signed(a.bonus) }), until: a.until,
+        img: a.bonus > 0 ? "icons/svg/shield.svg" : "icons/svg/downgrade.svg",
+        changes: [{ key: "system.attributes.ac.bonus", type: "add", value: signed(a.bonus, "-") }]
+      });
+
+    case "tempHp": {
+      const roll = await new Roll(a.formula).evaluate();
+      showDice(ctx, roll);
+      const before = hpOf(actor).temp;
+      if (roll.total > before) {   // temporary Hit Points never add up
+        await actor.update({ "system.attributes.hp.temp": roll.total });
+        ctx.state.undo.temp.push({ actor: actor.uuid, before });
+      }
+      return log(ctx, L(roll.total > before ? "Auto.TempHp" : "Auto.TempHpKept", { who: actor.name, formula: a.formula, total: roll.total, before }));
+    }
+
+    case "note":
+      return log(ctx, a.text);
+
     case "roll": {
       const adv = a.mode === "advantage";
-      const key = a.spellOnly ? "DisSpell" : a.vs ? (adv ? "AdvVs" : "DisVs") : (adv ? "AdvAny" : "DisAny");
+      const key = a.spellOnly ? "DisSpell" : a.vs ? (adv ? "AdvVs" : "DisVs") : `${adv ? "Adv" : "Dis"}${a.uses ? "Any" : "All"}`;
       return createCustom(ctx, actor, {
         name: L(`Eff.${key}`, { name: targetName }), img: adv ? "icons/svg/upgrade.svg" : "icons/svg/downgrade.svg",
         until: a.until,
@@ -254,7 +277,8 @@ async function runAction(ctx, a, actor) {
 
     case "grant": {
       const dis = a.mode === "disadvantage";
-      const key = dis ? "GrantDis" : a.from === "target" ? (a.nextRound ? "GrantFromNext" : "GrantFrom") : (a.nextRound ? "GrantAllNext" : "GrantAll");
+      const once = a.uses === "once" ? "Once" : "";
+      const key = dis ? "GrantDis" : `${a.from === "target" ? "GrantFrom" : "GrantAll"}${a.nextRound ? "Next" : once}`;
       return createCustom(ctx, actor, {
         name: L(`Eff.${key}`, { name: targetName }), img: dis ? "icons/svg/shield.svg" : "icons/svg/target.svg", until: a.until,
         mod: {
@@ -305,7 +329,8 @@ async function runAction(ctx, a, actor) {
 
     case "damage": {
       const rolled = [];
-      for (const [formula, type] of a.parts) {
+      for (const [raw, type] of a.parts) {
+        const formula = raw.replace("{PB}", ctx.auto.pb);
         const roll = await new Roll(formula).evaluate();
         showDice(ctx, roll);
         rolled.push({ formula, type, total: roll.total });
@@ -335,7 +360,10 @@ async function runAction(ctx, a, actor) {
 
     case "disarm": {
       const weapon = ctx.target.items.find(i => i.type === "weapon" && i.system.equipped && i.system.type?.value !== "natural");
-      if (!weapon) return log(ctx, L("Auto.NoWeapon", { who: ctx.target.name }));
+      if (!weapon) {
+        log(ctx, L("Auto.NoWeapon", { who: ctx.target.name }));
+        return runActions(ctx, a.else ?? []);
+      }
       const roll = await new Roll("1d6 * 5").evaluate();
       showDice(ctx, roll);
       const dir = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.floor(CONFIG.Dice.randomUniform() * 8) % 8];
@@ -354,7 +382,7 @@ async function runAction(ctx, a, actor) {
     }
 
     case "choice":
-      ctx.state.choices.push({ label: a.label, group: a.group ?? null, actions: a.actions, taken: false });
+      ctx.state.choices.push({ label: a.label ?? null, text: a.text ?? null, group: a.group ?? null, actions: a.actions, taken: false });
       return;
   }
 }
@@ -410,7 +438,7 @@ async function takeChoice({ message: messageId, index, userId }) {
   if (!user?.isGM && !ctx.self?.testUserPermission?.(user, "OWNER")) return;
   choice.taken = true;
   if (choice.group) ctx.state.choices.forEach(c => { if (c.group === choice.group) c.taken = true; });
-  log(ctx, L("Auto.ChoiceTaken", { who: ctx.self?.name ?? "?" }));
+  log(ctx, L("Auto.ChoiceTaken", { who: ctx.self?.name ?? "?", what: choiceLabel(choice) }));
   await runActions(ctx, choice.actions);
   return saveState(ctx);
 }
@@ -454,6 +482,10 @@ async function undo({ message: messageId, userId }) {
       "system.attributes.hp.value": Math.min(max, hpOf(a).value + value),
       "system.attributes.hp.temp": hpOf(a).temp + temp
     });
+  }
+  for (const { actor, before } of u.temp) {
+    const a = await load(actor);
+    if (a) await a.update({ "system.attributes.hp.temp": Math.min(hpOf(a).temp, before) });
   }
   for (const uuid of u.items) await (await load(uuid))?.update({ "system.equipped": true });
   for (const { combat: cu, id } of u.deferred) {
@@ -632,7 +664,7 @@ function onTestRolled(kind, rolls, data) {
 /*  Card UI                                     */
 /* -------------------------------------------- */
 
-const CHOICE_LABEL = label => L(`Choice.${label}`);
+const choiceLabel = c => c.text ?? L(`Choice.${c.label}`);
 
 function onRenderMessage(message, html) {
   const el = html instanceof HTMLElement ? html : html?.[0];
@@ -670,7 +702,7 @@ function onRenderMessage(message, html) {
   }
   st.choices.forEach((c, i) => {
     if (c.taken || !canChoose) return;
-    parts.push(button("choice", "fa-hand-point-right", CHOICE_LABEL(c.label), { index: i }));
+    parts.push(button("choice", "fa-hand-point-right", choiceLabel(c), { index: i }));
   });
   const hasUndo = Object.values(st.undo).some(list => list.length);
   if (game.user.isGM && hasUndo && !st.undone) {
@@ -718,6 +750,11 @@ async function rollPending(message, id, event) {
 /*  Wiring                                      */
 /* -------------------------------------------- */
 
+/** Early: the chat log is drawn before "ready". */
+export function registerCards() {
+  Hooks.on(gen() >= 13 ? "renderChatMessageHTML" : "renderChatMessage", onRenderMessage);
+}
+
 export function registerAutomation() {
   game.socket.on(SOCKET, ({ action, data }) => {
     if (isActiveGM()) enqueue(action, () => handleRequest(action, data));
@@ -752,14 +789,12 @@ export function registerAutomation() {
   Hooks.on("dnd5e.rollAttack", onAttackRolled);
   Hooks.on("dnd5e.rollSavingThrow", (rolls, data) => onTestRolled("save", rolls, data));
   Hooks.on("dnd5e.rollAbilityCheck", (rolls, data) => onTestRolled("check", rolls, data));
-
-  Hooks.on(gen() >= 13 ? "renderChatMessageHTML" : "renderChatMessage", onRenderMessage);
 }
 
 /** Flags to put on the card so the GM can automate it. */
-export function autoFlags({ tableKey, result, range, actor, item, targetUuid, pb, dcMode }) {
+export function autoFlags({ tableKey, result, fx, range, actor, item, targetUuid, pb, dcMode }) {
   return {
-    table: tableKey, start: result.range[0], range,
+    table: tableKey, start: result.range[0], fx: fx ?? null, range,
     attacker: actor?.uuid ?? null, target: targetUuid ?? null, item: item?.uuid ?? null,
     pb, dcMode
   };

@@ -1,12 +1,13 @@
 import { parseTableText, transformText, wantsExtraDice, escapeHTML } from "./text.js";
-import { registerAutomation, autoFlags } from "./automation.js";
+import { registerAutomation, registerCards, autoFlags } from "./automation.js";
 import { actionsFor, rollsItself } from "./rules.js";
+import { BUILTIN_NAMES, builtinRows, builtinExtraDice } from "./tables.js";
+import { L, loadLanguage } from "./i18n.js";
 
 const MODULE_ID = "crit-confirmed";
 const TABLE_KEYS = ["weaponCrit", "weaponFumble", "spellCrit", "spellFumble"];
 const FOLDER_NAME = "Crit Confirmed";
 
-const L = (key, data) => (data ? game.i18n.format(`CRITCONF.${key}`, data) : game.i18n.localize(`CRITCONF.${key}`));
 const setting = key => game.settings.get(MODULE_ID, key);
 const TE = () => foundry.applications?.ux?.TextEditor?.implementation ?? globalThis.TextEditor;
 const seenRolls = new WeakSet();
@@ -19,11 +20,23 @@ function registerSettings() {
   game.settings.register(MODULE_ID, "tables", {
     scope: "world", config: false, type: Object, default: {}
   });
+  // Both sets a world may have; "tables" points at the one in use
+  game.settings.register(MODULE_ID, "sets", {
+    scope: "world", config: false, type: Object, default: {}
+  });
   // Kept in the GM's browser, so a new world gets the tables without pasting them again
   game.settings.register(MODULE_ID, "tableCache", {
     scope: "client", config: false, type: Object, default: {}
   });
 
+  game.settings.registerMenu(MODULE_ID, "tableSet", {
+    name: "CRITCONF.Settings.Set.Name",
+    label: "CRITCONF.Settings.Set.Label",
+    hint: "CRITCONF.Settings.Set.Hint",
+    icon: "fa-solid fa-skull",
+    type: TableSetApp,
+    restricted: true
+  });
   game.settings.registerMenu(MODULE_ID, "importer", {
     name: "CRITCONF.Settings.Importer.Name",
     label: "CRITCONF.Settings.Importer.Label",
@@ -36,6 +49,12 @@ function registerSettings() {
   const bool = (key, def) => game.settings.register(MODULE_ID, key, {
     name: `CRITCONF.Settings.${key}.Name`, hint: `CRITCONF.Settings.${key}.Hint`,
     scope: "world", config: true, type: Boolean, default: def
+  });
+  game.settings.register(MODULE_ID, "language", {
+    name: "CRITCONF.Settings.language.Name", hint: "CRITCONF.Settings.language.Hint",
+    scope: "world", config: true, type: String, default: "auto",
+    choices: { auto: "CRITCONF.Settings.language.auto", ru: "Русский (термины по-английски)", en: "English" },
+    onChange: refreshCards
   });
   bool("enableCrits", true);
   bool("enableFumbles", true);
@@ -65,6 +84,14 @@ function registerSettings() {
   bool("splitMeleeRanged", true);
   bool("extraDice", true);
   bool("gmOnly", false);
+}
+
+/** Load the card language, then redraw this module's recent cards. */
+async function refreshCards() {
+  await loadLanguage();
+  for (const m of game.messages?.contents.slice(-30) ?? []) {
+    if (m.flags?.[MODULE_ID]?.auto) ui.chat?.updateMessage?.(m);
+  }
 }
 
 /* -------------------------------------------- */
@@ -197,6 +224,24 @@ function readResult(result) {
   return imported ? { description: f.description ?? "", effect: f.effect ?? "" } : { description: plain(result.text), effect: "" };
 }
 
+/** null = a classic row (automation goes by its number); "" = a row the GM added to the built-in set. */
+const isBuiltin = table => !!table?.flags?.[MODULE_ID]?.builtin;
+const rowId = (table, result) => (isBuiltin(table) ? result.flags?.[MODULE_ID]?.fx ?? "" : null);
+
+/** "Title. The rest" → a title and a line of mood. */
+function headline(html) {
+  const m = html.match(/^(.+?)\.\s+(.+)$/);
+  if (!m) return html ? `<p class="cc-title">${html}</p>` : "";
+  return `<p class="cc-title">${m[1]}</p><p class="cc-flavour">${m[2]}</p>`;
+}
+
+/** "Text: • one • two" → a paragraph and a list. */
+function bullets(html) {
+  const [lead, ...items] = html.split("•").map(s => s.trim());
+  return (lead ? `<p class="cc-effect">${lead}</p>` : "")
+    + (items.length ? `<ul class="cc-options">${items.map(i => `<li>${i}</li>`).join("")}</ul>` : "");
+}
+
 /** Dice of the weapon/spell itself, for "an additional set of damage dice". */
 function extraDiceEnrichers(item, activity, mode) {
   // Ask the system first: it knows about cantrip scaling, versatile grip and class features
@@ -275,6 +320,7 @@ async function trigger({ actor, item, activity, outcome, targets, mode, whisper,
   if (!result) return;
 
   const { description, effect } = readResult(result);
+  const fx = rowId(table, result);
   const pb = Number(actor?.system?.attributes?.prof) || 2;
   const range = attackRange(item, activity, mode);
   const automated = setting("automation") && !!game.users.activeGM;
@@ -283,16 +329,19 @@ async function trigger({ actor, item, activity, outcome, targets, mode, whisper,
     mode: setting("dcMode"),
     split: setting("splitMeleeRanged"),
     // Damage the module applies itself must not also be a button, or it gets dealt twice
-    plainRolls: automated && rollsItself(actionsFor(key, result.range[0], range))
+    plainRolls: automated && rollsItself(actionsFor(key, result.range[0], range, fx))
   };
-  const desc = transformText(description, ctx);
-  const eff = transformText(effect, ctx);
+  const fill = text => text.replaceAll("{PB}", pb);
+  const desc = transformText(fill(description), ctx);
+  const eff = transformText(fill(effect), ctx);
   const dcs = [...desc.dcs, ...eff.dcs];
 
   let extra = "";
-  if (outcome === "crit" && setting("extraDice") && wantsExtraDice(`${description} ${effect}`)) {
+  const wantsExtra = fx === null ? wantsExtraDice(`${description} ${effect}`) : builtinExtraDice(fx);
+  if (outcome === "crit" && setting("extraDice") && wantsExtra) {
+    const label = `${typeof wantsExtra === "string" ? `${wantsExtra}. ` : ""}${L("Card.ExtraDice")}`;
     const dice = extraDiceEnrichers(item, activity, mode);
-    if (dice) extra = `<p class="cc-extra"><i class="fa-solid fa-dice"></i> ${L("Card.ExtraDice")}: ${dice}</p>`;
+    if (dice) extra = `<p class="cc-extra"><i class="fa-solid fa-dice"></i> ${escapeHTML(label)}: ${dice}</p>`;
   }
 
   const title = outcome === "crit" ? L("Card.Crit") : L("Card.Fumble");
@@ -304,11 +353,11 @@ async function trigger({ actor, item, activity, outcome, targets, mode, whisper,
     : "";
 
   const content = `
-    <div class="crit-confirmed cc-${outcome}">
+    <div class="crit-confirmed cc-${outcome}${fx === null ? "" : " cc-dark"}">
       <header class="cc-header"><i class="fa-solid ${icon}"></i><h3>${title}</h3></header>
       <div class="cc-meta">${[who, what].filter(Boolean).join(" · ")}${who || what ? " — " : ""}${escapeHTML(table.name)}, d100 = <strong>${roll.total}</strong></div>
-      ${desc.html ? `<p class="cc-desc">${desc.html}</p>` : ""}
-      ${eff.html ? `<p class="cc-effect">${eff.html}</p>` : ""}
+      ${fx === null ? (desc.html ? `<p class="cc-desc">${desc.html}</p>` : "") : headline(desc.html)}
+      ${bullets(eff.html)}
       ${extra}
       ${dcNote}
     </div>`;
@@ -324,7 +373,7 @@ async function trigger({ actor, item, activity, outcome, targets, mode, whisper,
   if (setting("automation")) {
     const targetUuid = (targets?.length ? targets : [...game.user.targets].map(t => t.actor?.uuid)).find(Boolean) ?? null;
     data.flags[MODULE_ID].auto = autoFlags({
-      tableKey: key, result, range: ctx.range, actor, item, targetUuid, pb, dcMode: ctx.mode
+      tableKey: key, result, fx, range: ctx.range, actor, item, targetUuid, pb, dcMode: ctx.mode
     });
   }
   if (setting("gmOnly")) data.whisper = ChatMessage.getWhisperRecipients("GM").map(u => u.id);
@@ -341,7 +390,7 @@ function resultData(row) {
     type: CONST.TABLE_RESULT_TYPES?.TEXT ?? "text",
     range: row.range,
     weight: row.range[1] - row.range[0] + 1,
-    flags: { [MODULE_ID]: { description: row.description, effect: row.effect } }
+    flags: { [MODULE_ID]: { description: row.description, effect: row.effect, ...(row.fx ? { fx: row.fx } : {}) } }
   };
   if (game.release.generation >= 13) {
     data.name = row.description || row.effect;
@@ -377,13 +426,35 @@ async function importTables(texts) {
   await cacheTables();
 }
 
-/** Create or refill the RollTables. @param {Record<string,{rows:object[],gapsFixed?:number}>} tables */
+const tableFrom = async uuid => (uuid ? await fromUuid(uuid).catch(() => null) : null);
+
+/** The world's table of the wanted set (built-in or classic), whichever set is in use now. */
+async function findTable(key, builtin) {
+  const candidates = [await getTable(key), await tableFrom(setting("sets")?.[builtin ? "builtin" : "classic"]?.[key])];
+  return candidates.find(t => t && isBuiltin(t) === builtin) ?? null;
+}
+
+/** Remember which tables make up which set, so the GM can switch between them. */
+async function rememberSets() {
+  const sets = foundry.utils.deepClone(setting("sets") ?? {});
+  for (const key of TABLE_KEYS) {
+    const table = await getTable(key);
+    if (table) (sets[isBuiltin(table) ? "builtin" : "classic"] ??= {})[key] = table.uuid;
+  }
+  await game.settings.set(MODULE_ID, "sets", sets);
+}
+
+/**
+ * Create or refill RollTables and put them in use. The other set, if the world has one, is left alone.
+ * @param {Record<string,{rows:object[],gapsFixed?:number,builtin?:boolean,name?:string}>} tables
+ */
 async function writeTables(tables) {
+  await rememberSets();
   const stored = foundry.utils.deepClone(setting("tables") ?? {});
   const report = [];
-  for (const [key, { rows, gapsFixed = 0 }] of Object.entries(tables)) {
+  for (const [key, { rows, gapsFixed = 0, builtin = false, name }] of Object.entries(tables)) {
     const results = rows.map(resultData);
-    let table = await getTable(key);
+    let table = await findTable(key, builtin);
     if (table) {
       await table.deleteEmbeddedDocuments("TableResult", table.results.map(r => r.id));
       await table.createEmbeddedDocuments("TableResult", results);
@@ -391,15 +462,39 @@ async function writeTables(tables) {
     } else {
       const folder = await getFolder();
       table = await RollTable.create({
-        name: defaultTableName(key), folder: folder.id, formula: "1d100",
-        replacement: true, displayRoll: true, results
+        name: name ?? (builtin ? BUILTIN_NAMES[key] : defaultTableName(key)), folder: folder.id, formula: "1d100",
+        replacement: true, displayRoll: true, results, flags: { [MODULE_ID]: { builtin } }
       });
     }
     stored[key] = table.uuid;
     report.push(L("Import.Done", { name: table.name, n: rows.length, gaps: gapsFixed }));
   }
   await game.settings.set(MODULE_ID, "tables", stored);
+  await rememberSets();
   return report;
+}
+
+/** Put the module's own set in use. Hand edits in it are lost only if it is installed again. */
+async function installBuiltin() {
+  if (!game.user.isGM) return ui.notifications.error(L("Warn.GMOnly"));
+  await writeTables(Object.fromEntries(TABLE_KEYS.map(key => [key, { rows: builtinRows(key), builtin: true }])));
+  if (setting("language") === "auto") await game.settings.set(MODULE_ID, "language", "ru");
+  await cacheTables();
+  ui.notifications.info(L("Set.Installed"));
+}
+
+/** Switch to a set the world already has. @param {"builtin"|"classic"} which */
+async function useSet(which) {
+  if (!game.user.isGM) return ui.notifications.error(L("Warn.GMOnly"));
+  await rememberSets();
+  const found = {};
+  for (const key of TABLE_KEYS) found[key] = await tableFrom(setting("sets")?.[which]?.[key]);
+  if (!Object.values(found).every(Boolean)) {
+    return which === "builtin" ? installBuiltin() : ui.notifications.warn(L("Set.NoClassic"));
+  }
+  await game.settings.set(MODULE_ID, "tables", Object.fromEntries(TABLE_KEYS.map(k => [k, found[k].uuid])));
+  await cacheTables();
+  ui.notifications.info(L(which === "builtin" ? "Set.UsingBuiltin" : "Set.UsingClassic"));
 }
 
 /** Remember this world's tables (with any manual edits) in the browser. */
@@ -408,18 +503,21 @@ async function cacheTables() {
   for (const key of TABLE_KEYS) {
     const table = await getTable(key);
     if (!table?.results.size) return;   // only a complete set is worth keeping
-    cache[key] = { rows: [...table.results].map(r => ({ range: [...r.range], ...readResult(r) })) };
+    cache[key] = {
+      name: table.name, builtin: isBuiltin(table),
+      rows: [...table.results].map(r => ({ range: [...r.range], ...readResult(r), fx: r.flags?.[MODULE_ID]?.fx }))
+    };
   }
   await game.settings.set(MODULE_ID, "tableCache", cache);
 }
 
-/** First run in a world: bring the tables over from another one, or say how to get them. */
+/** First run in a world: bring the tables over from another one, or install the module's own. */
 async function prepareTables() {
   const present = await Promise.all(TABLE_KEYS.map(getTable));
   if (present.every(Boolean)) return cacheTables();
   if (present.some(Boolean)) return;
   const cache = setting("tableCache") ?? {};
-  if (!TABLE_KEYS.every(k => cache[k]?.rows?.length)) return void ui.notifications.info(L("Warn.SetupNeeded"));
+  if (!TABLE_KEYS.every(k => cache[k]?.rows?.length)) return installBuiltin();
   await writeTables(cache);
   ui.notifications.info(L("Import.Copied"), { permanent: true });
 }
@@ -462,6 +560,30 @@ class ImporterApp extends AppV2 {
   }
 }
 
+/** Which set of tables this world uses. */
+class TableSetApp extends AppV2 {
+  static DEFAULT_OPTIONS = {
+    id: "crit-confirmed-set",
+    classes: ["crit-confirmed-importer"],
+    window: { title: "CRITCONF.Settings.Set.Name", icon: "fa-solid fa-skull" },
+    position: { width: 460 },
+    actions: {
+      builtin: async function () { await useSet("builtin"); this.close(); },
+      classic: async function () { await useSet("classic"); this.close(); },
+      reset: async function () { await installBuiltin(); this.close(); }
+    }
+  };
+
+  async _renderHTML() {
+    const btn = (action, icon) => `<button type="button" data-action="${action}"><i class="fa-solid ${icon}"></i> ${L(`Set.${action}`)}</button>`;
+    return `<p>${L("Set.Hint")}</p>${btn("builtin", "fa-skull")}${btn("classic", "fa-scroll")}${btn("reset", "fa-rotate-left")}`;
+  }
+
+  _replaceHTML(result, content) {
+    content.innerHTML = result;
+  }
+}
+
 /* -------------------------------------------- */
 /*  Manual test                                 */
 /* -------------------------------------------- */
@@ -482,11 +604,15 @@ async function test({ kind = "weapon", outcome = "crit", range = "melee", row } 
 /*  Hooks                                       */
 /* -------------------------------------------- */
 
-Hooks.once("init", registerSettings);
+Hooks.once("init", () => {
+  registerSettings();
+  registerCards();
+});
 
 Hooks.once("ready", () => {
+  refreshCards();
   registerAutomation();
-  game.modules.get(MODULE_ID).api = { importTables, openImporter: () => new ImporterApp().render(true), test, trigger };
+  game.modules.get(MODULE_ID).api = { importTables, installBuiltin, useSet, openImporter: () => new ImporterApp().render(true), test, trigger };
   if (game.modules.get("midi-qol")?.active) Hooks.on("midi-qol.AttackRollComplete", onMidiAttack);
   else Hooks.on("createChatMessage", onCreateChatMessage);
 

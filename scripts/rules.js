@@ -1,3 +1,5 @@
+import { builtinActions } from "./tables.js";
+
 /**
  * What each table row does mechanically, keyed by table and the first number of the row's range.
  * Pure data + pure helpers (no Foundry globals) so it can be unit-tested.
@@ -16,9 +18,11 @@
  *  { do: "sleep", formula }
  *  { do: "damage", who, parts: [[formula, type|null], …], half? }
  *  { do: "dropWeapon" }                                     attacker drops the weapon used
- *  { do: "disarm" }                                         target's weapon is flung 1d6*5 ft away
+ *  { do: "disarm", else?: [...] }                          target's weapon is flung 1d6*5 ft away; `else` if it holds none
  *  { do: "test", who, kind: "save"|"check", ability, dc, fail: [...], success: [...] }
- *  { do: "choice", label, group?, actions: [...] }          optional button; one per group can be taken
+ *  { do: "choice", label|text, group?, actions: [...] }     optional button; one per group can be taken
+ *  { do: "acMod", who, bonus, until }                      AC against everyone, may be negative
+ *  { do: "tempHp", who, formula } / { do: "note", text }
  *  { melee: [...], ranged: [...] }                          variant by attack range
  *
  * `who` is "self" (attacker) or "target".
@@ -167,9 +171,12 @@ export const AUTOMATION = {
   }
 };
 
-/** Actions for a row, with melee/ranged variants resolved. */
-export function actionsFor(tableKey, rangeStart, range) {
-  const list = AUTOMATION[tableKey]?.[rangeStart] ?? [];
+/**
+ * Actions for a row, with melee/ranged variants resolved.
+ * @param {string|null} [fx]  row id in the built-in set; "" = a row added to it by hand (no automation)
+ */
+export function actionsFor(tableKey, rangeStart, range, fx = null) {
+  const list = (fx === null ? AUTOMATION[tableKey]?.[rangeStart] : builtinActions(fx)) ?? [];
   return list.flatMap(a => (a.melee || a.ranged ? (range === "ranged" ? a.ranged : a.melee) ?? [] : [a]));
 }
 
@@ -179,7 +186,7 @@ export const needsTarget = a =>
 
 /** Does the module itself roll damage (or the sleep dice) for this row? Then the card shows plain text, not buttons. */
 export function rollsItself(actions) {
-  return (actions ?? []).some(a => a.do === "damage" || a.do === "sleep"
+  return (actions ?? []).some(a => ["damage", "sleep", "tempHp", "disarm"].includes(a.do)
     || rollsItself(a.fail) || rollsItself(a.success) || rollsItself(a.actions));
 }
 
