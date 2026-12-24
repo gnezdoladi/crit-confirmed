@@ -21,3 +21,14 @@
 .crit-confirmed .cc-auto-wait, .crit-confirmed .cc-auto-note { margin: 2px 0; font-style: italic; }
 .crit-confirmed .cc-btn { display: block; width: 100%; margin: 3px 0; line-height: 1.3; padding: 3px 6px; white-space: normal; text-align: left; }
 .crit-confirmed .cc-undo { opacity: 0.8; }
+.crit-confirmed .cc-title { margin: 6px 0 0; font-size: 1.25em; font-weight: bold; line-height: 1.2; }
+.crit-confirmed .cc-flavour { margin: 2px 0 6px; font-style: italic; opacity: 0.85; }
+.crit-confirmed .cc-options { margin: 2px 0 4px; padding-left: 16px; }
+.crit-confirmed .cc-options li { margin: 2px 0; }
+.crit-confirmed.cc-dark { color: #e9dfd2; background: radial-gradient(120% 90% at 100% 0%, var(--cc-bg), transparent 60%), #17120f; box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.7); }
+.crit-confirmed.cc-dark.cc-crit { --cc-accent: #d9a441; --cc-bg: rgba(200, 110, 30, 0.45); }
+.crit-confirmed.cc-dark.cc-fumble { --cc-accent: #d0574c; --cc-bg: rgba(140, 20, 20, 0.5); }
+.crit-confirmed.cc-dark .cc-title { color: var(--cc-accent); }
+.crit-confirmed.cc-dark a, .crit-confirmed.cc-dark .roll-link-group, .crit-confirmed.cc-dark .roll-link { color: #f3c98b; background: none; border-color: var(--cc-accent); }
+.crit-confirmed.cc-dark button { color: #f1e6d6; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--cc-accent); }
+.crit-confirmed.cc-dark button:hover { background: rgba(255, 255, 255, 0.18); }
