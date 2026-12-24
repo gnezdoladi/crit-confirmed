@@ -1,5 +1,6 @@
 import { parseTableText, transformText, wantsExtraDice, escapeHTML } from "./text.js";
 import { registerAutomation, autoFlags } from "./automation.js";
+import { actionsFor, rollsItself } from "./rules.js";
 
 const MODULE_ID = "crit-confirmed";
 const TABLE_KEYS = ["weaponCrit", "weaponFumble", "spellCrit", "spellFumble"];
@@ -17,6 +18,10 @@ const seenRolls = new WeakSet();
 function registerSettings() {
   game.settings.register(MODULE_ID, "tables", {
     scope: "world", config: false, type: Object, default: {}
+  });
+  // Kept in the GM's browser, so a new world gets the tables without pasting them again
+  game.settings.register(MODULE_ID, "tableCache", {
+    scope: "client", config: false, type: Object, default: {}
   });
 
   game.settings.registerMenu(MODULE_ID, "importer", {
@@ -88,13 +93,16 @@ function attackKind(item, activity) {
   return item?.type === "spell" ? "spell" : "weapon";
 }
 
-function attackRange(item, activity) {
+function attackRange(item, activity, mode) {
+  if (/^(thrown|ranged)/.test(mode ?? "")) return "ranged";   // a thrown dagger is a melee weapon used at range
   const v = activity?.attack?.type?.value;
   if (v === "melee" || v === "ranged") return v;
   const at = item?.system?.actionType;
   if (at === "mwak" || at === "msak") return "melee";
   if (at === "rwak" || at === "rsak") return "ranged";
-  return null;
+  const type = item?.type === "weapon" ? item.system?.type?.value : null;
+  if (/R$/.test(type ?? "")) return "ranged";
+  return type ? "melee" : null;
 }
 
 function safeFromUuidSync(uuid) {
@@ -126,6 +134,7 @@ async function onCreateChatMessage(message, options, userId) {
 
   await trigger({
     actor, item, activity, outcome,
+    mode: sys.mode ?? roll.options?.attackMode,
     targets: messageTargets(message),
     whisper: message.whisper, blind: message.blind, speaker: message.speaker
   });
@@ -177,15 +186,32 @@ function pickResult(table, total) {
   return all.filter(r => r.range[0] <= total).pop() ?? all[0] ?? null;
 }
 
+const plain = html => new DOMParser().parseFromString(String(html ?? "").replace(/<(br|\/p|\/li|\/div)\b[^>]*>/gi, " "), "text/html")
+  .body.textContent.replace(/\s+/g, " ").trim();
+
+/** Read the row as it is in the table now, so edits made by hand in Foundry count. */
 function readResult(result) {
+  if (game.release.generation >= 13) return { description: plain(result.name), effect: plain(result.description) };
   const f = result.flags?.[MODULE_ID];
-  if (f) return { description: f.description ?? "", effect: f.effect ?? "" };
-  if (game.release.generation >= 13) return { description: result.name ?? "", effect: result.description ?? "" };
-  return { description: result.text ?? "", effect: "" };
+  const imported = f && [f.description, f.effect].filter(Boolean).join(" — ") === result.text;
+  return imported ? { description: f.description ?? "", effect: f.effect ?? "" } : { description: plain(result.text), effect: "" };
 }
 
 /** Dice of the weapon/spell itself, for "an additional set of damage dice". */
-function extraDiceEnrichers(item, activity) {
+function extraDiceEnrichers(item, activity, mode) {
+  // Ask the system first: it knows about cantrip scaling, versatile grip and class features
+  try {
+    const rolls = activity?.getDamageConfig?.({ attackMode: mode })?.rolls ?? [];
+    const dice = rolls.flatMap(r => {
+      const type = r.options?.type ?? "";
+      const formula = (r.parts ?? []).map(p => Roll.replaceFormulaData(String(p), r.data ?? {}, { missing: "0" })).join(" + ");
+      return [...formula.matchAll(/(\d*)d(\d+)/g)].map(m => `[[/damage ${m[1] || 1}d${m[2]}${type ? ` ${type}` : ""} format=long]]`);
+    });
+    if (dice.length) return dice.join(" + ");
+  } catch (err) {
+    console.warn(`${MODULE_ID} | falling back to the item's base dice`, err);
+  }
+
   const parts = [];
   const add = (n, d, types) => {
     if (!n || !d) return;
@@ -223,7 +249,7 @@ function extraDiceEnrichers(item, activity) {
  * @param {object|null} p.activity
  * @param {"crit"|"fumble"} p.outcome
  */
-async function trigger({ actor, item, activity, outcome, targets, whisper, blind, speaker, row }) {
+async function trigger({ actor, item, activity, outcome, targets, mode, whisper, blind, speaker, row }) {
   if (outcome === "crit" && !setting("enableCrits")) return;
   if (outcome === "fumble" && !setting("enableFumbles")) return;
   const applyTo = setting("applyTo");
@@ -250,11 +276,14 @@ async function trigger({ actor, item, activity, outcome, targets, whisper, blind
 
   const { description, effect } = readResult(result);
   const pb = Number(actor?.system?.attributes?.prof) || 2;
+  const range = attackRange(item, activity, mode);
+  const automated = setting("automation") && !!game.users.activeGM;
   const ctx = {
-    pb,
+    pb, range,
     mode: setting("dcMode"),
-    range: attackRange(item, activity),
-    split: setting("splitMeleeRanged")
+    split: setting("splitMeleeRanged"),
+    // Damage the module applies itself must not also be a button, or it gets dealt twice
+    plainRolls: automated && rollsItself(actionsFor(key, result.range[0], range))
   };
   const desc = transformText(description, ctx);
   const eff = transformText(effect, ctx);
@@ -262,7 +291,7 @@ async function trigger({ actor, item, activity, outcome, targets, whisper, blind
 
   let extra = "";
   if (outcome === "crit" && setting("extraDice") && wantsExtraDice(`${description} ${effect}`)) {
-    const dice = extraDiceEnrichers(item, activity);
+    const dice = extraDiceEnrichers(item, activity, mode);
     if (dice) extra = `<p class="cc-extra"><i class="fa-solid fa-dice"></i> ${L("Card.ExtraDice")}: ${dice}</p>`;
   }
 
@@ -334,16 +363,25 @@ async function getFolder() {
  */
 async function importTables(texts) {
   if (!game.user.isGM) return ui.notifications.error(L("Warn.GMOnly"));
-  const stored = foundry.utils.deepClone(setting("tables") ?? {});
-  const report = [];
+  const parsed = {};
   for (const key of TABLE_KEYS) {
     const raw = texts?.[key];
     if (!raw?.trim()) continue;
-    const { rows, gapsFixed } = parseTableText(raw);
-    if (rows.length < 2) {
-      ui.notifications.error(L("Warn.ParseFailed", { name: defaultTableName(key) }));
-      continue;
-    }
+    const table = parseTableText(raw);
+    if (table.rows.length < 2) ui.notifications.error(L("Warn.ParseFailed", { name: defaultTableName(key) }));
+    else parsed[key] = table;
+  }
+  const report = await writeTables(parsed);
+  if (report.length) ui.notifications.info(report.join(" "), { permanent: true });
+  else ui.notifications.warn(L("Warn.NothingImported"));
+  await cacheTables();
+}
+
+/** Create or refill the RollTables. @param {Record<string,{rows:object[],gapsFixed?:number}>} tables */
+async function writeTables(tables) {
+  const stored = foundry.utils.deepClone(setting("tables") ?? {});
+  const report = [];
+  for (const [key, { rows, gapsFixed = 0 }] of Object.entries(tables)) {
     const results = rows.map(resultData);
     let table = await getTable(key);
     if (table) {
@@ -361,8 +399,29 @@ async function importTables(texts) {
     report.push(L("Import.Done", { name: table.name, n: rows.length, gaps: gapsFixed }));
   }
   await game.settings.set(MODULE_ID, "tables", stored);
-  if (report.length) ui.notifications.info(report.join(" "), { permanent: true });
-  else ui.notifications.warn(L("Warn.NothingImported"));
+  return report;
+}
+
+/** Remember this world's tables (with any manual edits) in the browser. */
+async function cacheTables() {
+  const cache = {};
+  for (const key of TABLE_KEYS) {
+    const table = await getTable(key);
+    if (!table?.results.size) return;   // only a complete set is worth keeping
+    cache[key] = { rows: [...table.results].map(r => ({ range: [...r.range], ...readResult(r) })) };
+  }
+  await game.settings.set(MODULE_ID, "tableCache", cache);
+}
+
+/** First run in a world: bring the tables over from another one, or say how to get them. */
+async function prepareTables() {
+  const present = await Promise.all(TABLE_KEYS.map(getTable));
+  if (present.every(Boolean)) return cacheTables();
+  if (present.some(Boolean)) return;
+  const cache = setting("tableCache") ?? {};
+  if (!TABLE_KEYS.every(k => cache[k]?.rows?.length)) return void ui.notifications.info(L("Warn.SetupNeeded"));
+  await writeTables(cache);
+  ui.notifications.info(L("Import.Copied"), { permanent: true });
 }
 
 const AppV2 = foundry.applications.api.ApplicationV2;
@@ -412,6 +471,7 @@ class ImporterApp extends AppV2 {
  * Uses the selected token's actor (or your character).
  */
 async function test({ kind = "weapon", outcome = "crit", range = "melee", row } = {}) {
+  if (!game.user.isGM) return ui.notifications.warn(L("Warn.GMOnly"));
   const actor = canvas?.tokens?.controlled?.[0]?.actor ?? game.user.character ?? null;
   const activity = { attack: { type: { classification: kind === "spell" ? "spell" : "weapon", value: range } } };
   const targets = [...game.user.targets].map(t => t.actor?.uuid).filter(Boolean);
@@ -430,9 +490,7 @@ Hooks.once("ready", () => {
   if (game.modules.get("midi-qol")?.active) Hooks.on("midi-qol.AttackRollComplete", onMidiAttack);
   else Hooks.on("createChatMessage", onCreateChatMessage);
 
-  if (game.user.isGM) {
-    const stored = setting("tables") ?? {};
-    const missing = TABLE_KEYS.filter(k => !stored[k] && !game.tables.getName(defaultTableName(k)));
-    if (missing.length === TABLE_KEYS.length) ui.notifications.info(L("Warn.SetupNeeded"));
+  if (game.user.isGM && game.users.activeGM?.id === game.user.id) {
+    prepareTables().catch(err => console.error(`${MODULE_ID} | could not prepare the tables`, err));
   }
 });

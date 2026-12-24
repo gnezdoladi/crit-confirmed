@@ -148,7 +148,8 @@ const norm = s => s.toLowerCase().replace(/\s+/g, " ");
 /**
  * Turn plain table text into HTML with dnd5e enrichers.
  * @param {string} text
- * @param {{pb:number, mode:string, range?:string, split?:boolean}} ctx
+ * @param {{pb:number, mode:string, range?:string, split?:boolean, plainRolls?:boolean}} ctx
+ *   plainRolls: leave damage and dice as text (the module rolls them itself)
  * @returns {{html:string, dcs:number[]}}
  */
 export function transformText(text, ctx = {}) {
@@ -178,6 +179,8 @@ export function transformText(text, ctx = {}) {
     dcs.push(dc);
     return `DC ${dc}`;
   });
+
+  if (ctx.plainRolls) return { html: t, dcs };
 
   // "1d6 bludgeoning damage"
   t = t.replace(new RegExp(`\\b(${DICE})\\s+(${DMG_ALT})\\s+damage\\b`, "gi"),
