@@ -65,11 +65,12 @@
       "Title": "Crit Confirmed: import tables",
       "Hint": "Select a whole table on the website (from 'Roll %' to the last row), copy it and paste into the matching box. Browser copy (tab-separated), Markdown pipes or '2-5 text' lines all work. Empty boxes are skipped; re-importing overwrites a table.",
       "Button": "Import",
-      "Done": "\"{name}\": {n} rows (gaps closed: {gaps})."
+      "Done": "\"{name}\": {n} rows (gaps closed: {gaps}).",
+      "Copied": "Crit Confirmed: tables copied from your other world."
     },
     "Warn": {
       "NoTable": "Crit Confirmed: table \"{name}\" is missing. Import it in the module settings.",
-      "GMOnly": "Only the GM can import tables.",
+      "GMOnly": "Only the GM can do this.",
       "ParseFailed": "Could not parse \"{name}\". Make sure the whole table was copied.",
       "NothingImported": "Nothing imported: all boxes are empty.",
       "SetupNeeded": "Crit Confirmed: tables not loaded yet. Settings → Crit Confirmed → Import tables."
@@ -80,7 +81,7 @@
       "NoGM": "No GM online — effects were not applied.",
       "Applied": "{what} → {who}",
       "Already": "{who} is already {what}",
-      "NoTarget": "No target — target effect skipped.",
+      "NoTarget": "No target was selected.",
       "NoActor": "No attacker.",
       "NoItem": "Weapon not found.",
       "NoCombat": "No active combat — initiative unchanged.",
@@ -101,7 +102,18 @@
       "TestFail": "{who}: {total} vs DC {dc} — failure.",
       "ChoiceTaken": "{who} takes the option.",
       "Undo": "Undo effects",
-      "Undone": "Effects undone by the GM."
+      "Undone": "Effects undone by the GM.",
+      "ApplyTarget": "Apply to my current target",
+      "PickTarget": "Target a token first (press T over it).",
+      "Immune": "{who} is immune: {what}",
+      "InitTopNow": "{who} moves to the top of the initiative order.",
+      "SleepLate": "{hp} HP after the damage vs {total}: {who} falls asleep.",
+      "Natural": "{who} can't drop {item}: it is a natural weapon.",
+      "NoWeapon": "{who} has no weapon in hand.",
+      "Flung": "{who}'s {item} is flung {feet} ft. {dir}.",
+      "RollSave": "Roll save: {who}",
+      "RollCheck": "Roll check: {who}",
+      "Process": "Apply effects"
     },
     "Eff": {
       "Speed0": "Speed 0",
@@ -120,13 +132,29 @@
       "enemySaveAdv": "Enemies have advantage on saves vs your spells",
       "noMaterial": "Can't use material components",
       "noSomatic": "Can't use somatic components",
-      "noVerbal": "Can't use verbal components"
+      "noVerbal": "Can't use verbal components",
+      "GrantDis": "Attacks against you have disadvantage (Dodge)",
+      "disengaged": "Disengaged: provokes no opportunity attacks"
     },
     "Choice": {
       "gamble": "Take advantage vs target (all enemies get advantage vs you)",
       "duel": "Take advantage vs target (target gets advantage vs you)",
       "gambleSpell": "Take advantage on next attack vs target (all enemies get advantage vs you)",
-      "duelSpell": "Take advantage on next attack vs target (target gets advantage vs you)"
+      "duelSpell": "Take advantage on next attack vs target (target gets advantage vs you)",
+      "disengage": "Take the Disengage action",
+      "dodge": "Take the Dodge action",
+      "grapple": "Grapple the target (needs a free hand)",
+      "shove": "Shove the target prone"
+    },
+    "Dir": {
+      "N": "north",
+      "NE": "north-east",
+      "E": "east",
+      "SE": "south-east",
+      "S": "south",
+      "SW": "south-west",
+      "W": "west",
+      "NW": "north-west"
     }
   }
 }
