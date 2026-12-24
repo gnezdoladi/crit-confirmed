@@ -59,6 +59,16 @@
       "automation": {
         "Name": "Apply effects automatically",
         "Hint": "Conditions, advantage/disadvantage, speed, AC, initiative and damage from the tables are applied to tokens (needs a GM online). The GM gets an undo button on the card."
+      },
+      "Set": {
+        "Name": "Table set",
+        "Label": "Choose a set",
+        "Hint": "The module's own dark tables (in Russian, for the 2024 rules) or the classic ones pasted from the website."
+      },
+      "language": {
+        "Name": "Card language",
+        "Hint": "Language of the cards, their log and the effects.",
+        "auto": "Same as Foundry"
       }
     },
     "Import": {
@@ -72,8 +82,7 @@
       "NoTable": "Crit Confirmed: table \"{name}\" is missing. Import it in the module settings.",
       "GMOnly": "Only the GM can do this.",
       "ParseFailed": "Could not parse \"{name}\". Make sure the whole table was copied.",
-      "NothingImported": "Nothing imported: all boxes are empty.",
-      "SetupNeeded": "Crit Confirmed: tables not loaded yet. Settings → Crit Confirmed → Import tables."
+      "NothingImported": "Nothing imported: all boxes are empty."
     },
     "Auto": {
       "Title": "Automation",
@@ -100,7 +109,7 @@
       "WaitCheck": "Waiting for {who}: {ability} check DC {dc}",
       "TestOk": "{who}: {total} vs DC {dc} — success.",
       "TestFail": "{who}: {total} vs DC {dc} — failure.",
-      "ChoiceTaken": "{who} takes the option.",
+      "ChoiceTaken": "{who} chooses: {what}",
       "Undo": "Undo effects",
       "Undone": "Effects undone by the GM.",
       "ApplyTarget": "Apply to my current target",
@@ -113,7 +122,9 @@
       "Flung": "{who}'s {item} is flung {feet} ft. {dir}.",
       "RollSave": "Roll save: {who}",
       "RollCheck": "Roll check: {who}",
-      "Process": "Apply effects"
+      "Process": "Apply effects",
+      "TempHp": "{who} gains {total} temporary Hit Points ({formula}).",
+      "TempHpKept": "{who} already has {before} temporary Hit Points; {total} is no better."
     },
     "Eff": {
       "Speed0": "Speed 0",
@@ -134,7 +145,14 @@
       "noSomatic": "Can't use somatic components",
       "noVerbal": "Can't use verbal components",
       "GrantDis": "Attacks against you have disadvantage (Dodge)",
-      "disengaged": "Disengaged: provokes no opportunity attacks"
+      "disengaged": "Disengaged: provokes no opportunity attacks",
+      "ACMod": "{bonus} AC",
+      "AdvAll": "Advantage on all attacks",
+      "DisAll": "Disadvantage on all attacks",
+      "GrantAllOnce": "The next attack against this creature has advantage",
+      "GrantFromOnce": "{name}: advantage on the next attack against you",
+      "noReactions": "No Reactions",
+      "smoke": "Black smoke: heavily obscured within 5 feet"
     },
     "Choice": {
       "gamble": "Take advantage vs target (all enemies get advantage vs you)",
@@ -155,6 +173,16 @@
       "SW": "south-west",
       "W": "west",
       "NW": "north-west"
+    },
+    "Set": {
+      "Hint": "You can switch at any time: the other set stays in the world untouched.",
+      "builtin": "Ashes and Blood: dark texts, more choices (Russian)",
+      "classic": "The classic tables from the website",
+      "reset": "Restore the original Ashes and Blood texts (your edits to them are lost)",
+      "Installed": "Crit Confirmed: the built-in tables are ready.",
+      "UsingBuiltin": "Crit Confirmed: now using the built-in tables.",
+      "UsingClassic": "Crit Confirmed: now using the classic tables.",
+      "NoClassic": "This world has no classic tables. Paste them with the table importer."
     }
   }
 }
